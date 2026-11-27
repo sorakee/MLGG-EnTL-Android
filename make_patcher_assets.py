@@ -4,9 +4,10 @@
 
   libggxen.so            Frida Gadget (android/tools/frida-gadget-*-android-arm64.so, newest)
   agent.js, loader.js    android/agent/dist/ (run `npm run build` in android/agent first)
-  libmain/<sha256>.so    for every android/apk/*/base.apk: its libmain.so with libggxen.so added to DT_NEEDED,
-                         named by the SHA-256 of the original (the patcher looks it up that way). libmain.so
-                         only changes with the Unity version; a new one needs a new patcher release.
+  libmain/<sha256>.so    for every android/apk/*/*.apk: its libmain.so with libggxen.so added to DT_NEEDED,
+                         named by the SHA-256 of the original (the patcher looks it up that way). A Google Play
+                         build keeps its native libraries in a split APK, so any APK in the folder may carry it.
+                         libmain.so only changes with the Unity version; a new one needs a new patcher release.
 """
 import hashlib, io, shutil, sys, zipfile
 from pathlib import Path
@@ -37,10 +38,13 @@ def main():
     shutil.copyfile(loader, ASSETS / 'loader.js')
     print(f'gadget {gadget.name}, agent {agent.stat().st_size:,} bytes, loader {loader.stat().st_size:,} bytes')
     seen = {}
-    for apk in sorted((HERE / 'apk').glob('*/base.apk')):
-        data = zipfile.ZipFile(apk).read('lib/arm64-v8a/libmain.so')
+    for apk in sorted((HERE / 'apk').glob('*/*.apk')):
+        with zipfile.ZipFile(apk) as z:
+            if 'lib/arm64-v8a/libmain.so' not in z.namelist():
+                continue
+            data = z.read('lib/arm64-v8a/libmain.so')
         sha = hashlib.sha256(data).hexdigest()
-        seen.setdefault(sha, []).append(apk.parent.name)
+        seen.setdefault(sha, []).append(f'{apk.parent.name}/{apk.name}')
         out = ASSETS / 'libmain' / f'{sha}.so'
         if not out.exists():
             out.write_bytes(patched_libmain(data))

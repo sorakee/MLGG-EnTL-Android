@@ -9,6 +9,8 @@
         <package android:name="jp.co.fanzagames.muvluv_ggx_app.en" />
         <package android:name="com.dmm.dmmgames.muvluv_gg_app" />
         <package android:name="com.dmm.dmmgames.muvluv_gg_app.en" />
+        <package android:name="com.dmm.games.muvluvgg" />
+        <package android:name="com.dmm.games.muvluvgg.en" />
     </queries>
 
     <application

@@ -1,12 +1,13 @@
 # GGX EN Patch for Android
 
 A fan English patch for **マブラヴ ガールズガーデンX** (Muv-Luv Girls Garden X) and its all-ages version
-**マブラヴ ガールズガーデン**, the Japanese DMM GAMES / FANZA GAMES Android apps. It's the Android edition of the
-[PC patch](https://github.com/sorakee/MLGG-EnTL) and uses the same translations.
+**マブラヴ ガールズガーデン**, the Japanese DMM GAMES / FANZA GAMES Android apps (the all-ages version is also on
+[Google Play](#google-play-version)). It's the Android edition of the [PC patch](https://github.com/sorakee/MLGG-EnTL)
+and uses the same translations.
 
 **GGX EN Patcher** builds an English copy of the game from the official app on your phone. You play the copy,
-"Muv-Luv Girls Garden X (EN)". It's installed next to the official app, which stays installed so the DMM GAMES STORE
-can keep updating it.
+"Muv-Luv Girls Garden X (EN)". It's installed next to the official app, which stays installed so its store can keep
+updating it.
 
 Unofficial and not affiliated with the publishers. No game files are distributed here since the patcher uses the copy
 already on your phone.
@@ -22,17 +23,18 @@ the full game, so the game's analytics may report its different package name (`�
 ## Requirements
 
 - An arm64 Android phone, Android 8 or newer.
-- The official game from the DMM GAMES STORE.
+- The official game from the DMM GAMES STORE, or the all-ages version from Google Play.
 - About 4 GB free, since the English copy downloads its own game data.
 
 ## Install
 
-1. Install the game from the DMM GAMES STORE. You don't need to open it.
+1. Install the game from the DMM GAMES STORE (or Google Play). You don't need to open it.
 2. Install `GGXEnPatcher-<version>.apk` from [Releases](../../releases).
-3. Open the patcher, set your [options](#options), and tap **Install the English version**. Allow it to install
-   apps. Building takes a minute or two.
+3. Open the patcher, set your [options](#options), and tap **Install the English version** under your game. Allow
+   it to install apps. Building takes a minute or two.
 4. Tap **Install** when Android asks.
-5. Open the (EN) app, log in with your DMM account, and let it download its data.
+5. Open the (EN) app, log in with your DMM account (Google Play: [see below](#google-play-version)), and let it
+   download its data.
 
 From now on, play the (EN) app. Keep the official app installed, but you don't need to open it.
 
@@ -44,6 +46,26 @@ From now on, play the (EN) app. Keep the official app installed, but you don't n
 - **Patch fixes** (patcher 0.2.0+) also download automatically. They only run if signed by the translators,
   which is checked on every start. Otherwise, or after three failed starts in a row, the built-in version is used.
   If a fix needs a new patcher, the log says so: install it and tap **Rebuild**.
+
+## Google Play version
+
+Google Play has the all-ages game too (`com.dmm.games.muvluvgg`), the same build as the DMM one. Use the button
+under **Muv-Luv Girls Garden (Google Play)**; its English copy is called **Muv-Luv Girls Garden (Play EN)**.
+
+- **Sign in:** the login offers **Sign in with Google** or **Guest Login**. Tap the three-bar button at the top
+  right, choose **Account Link**, complete the linkage, then pick **Sign in with Google**. Guest play alone can't
+  purchase or transfer data.
+- **Purchases** only work in the official Play app. Once linked, the account is shared.
+- **Play Protect** may warn that the (EN) copy is unrecognized, since it's signed with your key. Open it anyway if
+  Android offers that.
+- **License check:** the Play version checks that Google Play installed it, which a re-signed copy can never pass,
+  so the patcher removes that check from the (EN) copy. This may also break Google Play's terms.
+- **Archived app:** on Android 15+, Google Play may archive an official app you never open. The patcher then says
+  so: tap the app's icon to restore it, then come back to the patcher.
+
+> [!TIP]
+> Your account can be signed in on the official Play app and the (EN) copy at the same time. You don't have to
+> unlink one to use the other.
 
 ## Options
 
@@ -77,9 +99,16 @@ Nothing about you or your account is sent.
 
 ## Troubleshooting
 
+- **The (EN) app closes right at startup** while the official app works: copies built by patcher 0.2.0 or older
+  don't start on phones with 16 KB memory pages. Install patcher 0.2.1 or newer and tap **Rebuild**. Still
+  closing? Open an issue with your phone model and the log.
 - **"Install failed … signatures"**: the copy on your phone uses a different key. Import that key, or uninstall
   the copy and reinstall.
 - **"…engine build the patcher doesn't know yet"**: the game changed its Unity version. Wait for a patcher update.
+- **"…adds Google Play … that the patcher can't remove yet"**: a Play update changed its protection. Wait for a
+  patcher update; your current (EN) copy keeps working until the game requires the new version.
+- **"Get this app from Google Play"** in the official Play app: it came from a side source (APKPure, QooApp…).
+  Install it from Google Play itself.
 - **"already a patched copy"**: an early test build is installed under the official name. Uninstall it and
   reinstall the official app.
 - Log: `Android/data/<package>/files/ggxen/log.txt` (readable from a PC over USB).
@@ -97,8 +126,10 @@ The patcher reads the official APK, renames the package to `<official package>.e
   [frida-il2cpp-bridge](https://github.com/vfsfitvnm/frida-il2cpp-bridge);
 - `libggxen.config.so` and `libggxen-settings.so`: gadget config (no network port) and your options.
 
-It then signs the result with your key and installs it. Like the PC plugin, the agent matches exact Japanese text:
-story lines as they play, data tables after they load, and menu labels as they're drawn. Translations are stored in
+It then signs the result with your key and installs it. A Google Play build is a base APK plus a split: the patcher
+patches and signs each, installs them together, and swaps Play's license-check wrapper for the plain Android
+`Application`. Like the PC plugin, the agent matches exact Japanese text: story lines as they play, data tables
+after they load, and menu labels as they're drawn. Translations are stored in
 `Android/data/<package>/files/ggxen/translations/`. Agent updates are listed in `android/manifest-android.json` on
 the pack host and signed with `agent/publish.mjs`.
 
@@ -107,8 +138,8 @@ the pack host and signed with `agent/publish.mjs`.
 - **Agent and loader:** `cd agent && npm ci && npm run build`. For your own builds, run `node publish.mjs keygen`
   to replace the trusted key in `agent/loader/key.ts`.
 - **Patcher assets:** add a decompressed `frida-gadget-17.26.2-android-arm64.so`
-  ([release](https://github.com/frida/frida/releases/tag/17.26.2)) and at least one official `apk/<name>/base.apk`,
-  then:
+  ([release](https://github.com/frida/frida/releases/tag/17.26.2)) and at least one official APK in `apk/<name>/`
+  (`base.apk`; for Google Play, also the split that holds `libmain.so`), then:
   `python -m venv .venv && .venv/Scripts/pip install -r requirements.txt && .venv/Scripts/python -I make_patcher_assets.py`
 - **Patcher app:** JDK 17, Android SDK 36, Gradle 9.9: `cd patcher && gradle assembleRelease`, with `GGXEN_SIGNING`
   pointing to a properties file (`storeFile`, `storePassword`, `keyAlias`, `keyPassword`). On Windows, the

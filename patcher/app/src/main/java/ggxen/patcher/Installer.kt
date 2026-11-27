@@ -8,23 +8,27 @@ import android.content.pm.PackageInstaller
 import android.os.Build
 import java.io.File
 
-/** Installs an APK through a PackageInstaller session; Android asks the player to confirm. */
+/** Installs the patched APKs through one PackageInstaller session; Android asks the player to confirm.
+ *  A game from Google Play is a base APK plus split APKs, and the session must carry all of them. */
 object Installer {
     /** Called on the main thread with (success, message) when an install ends. */
     var listener: ((Boolean, String) -> Unit)? = null
 
-    fun install(context: Context, apk: File, packageName: String) {
+    fun install(context: Context, apks: List<File>, packageName: String) {
+        require(apks.isNotEmpty())
         val installer = context.packageManager.packageInstaller
         val params = PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL).apply {
             setAppPackageName(packageName)
-            setSize(apk.length())
+            setSize(apks.sumOf { it.length() })
             if (Build.VERSION.SDK_INT >= 31) setRequireUserAction(PackageInstaller.SessionParams.USER_ACTION_REQUIRED)
         }
         val id = installer.createSession(params)
         installer.openSession(id).use { session ->
-            session.openWrite("base.apk", 0, apk.length()).use { out ->
-                apk.inputStream().use { it.copyTo(out, 1 shl 16) }
-                session.fsync(out)
+            for (apk in apks) {
+                session.openWrite(apk.name, 0, apk.length()).use { out ->
+                    apk.inputStream().use { it.copyTo(out, 1 shl 16) }
+                    session.fsync(out)
+                }
             }
             val intent = Intent(context, InstallReceiver::class.java)
             val flags = PendingIntent.FLAG_UPDATE_CURRENT or (if (Build.VERSION.SDK_INT >= 31) PendingIntent.FLAG_MUTABLE else 0)

@@ -124,9 +124,9 @@ class MainActivity : Activity() {
         val keep = if (::status.isInitialized) status.text else ""
         root.removeAllViews()
         root.addView(text("GGX EN Patcher", 22f, true))
-        root.addView(text("English patch for Muv-Luv Girls Garden (X). The patched game is installed next to the " +
-            "official one as its own app, \"… (EN)\". Keep the official app installed: the DMM GAMES STORE updates it, " +
-            "and you tap Update here afterwards. Play the (EN) one."))
+        root.addView(text("English patch for Muv-Luv Girls Garden (X, all-ages, and the Google Play version). " +
+            "The patched game is installed next to the official one as its own app, \"… (EN)\". Keep the official " +
+            "app installed: its store updates it, and you tap Update here afterwards. Play the (EN) one."))
 
         val myCert = signer.certificateOrNull()
         for (game in Game.values()) {
@@ -137,8 +137,8 @@ class MainActivity : Activity() {
             root.addView(text(game.title, 18f, true))
             val lines = mutableListOf<String>()
             lines += when {
-                official == null -> "Official app: not installed (install it from the DMM GAMES STORE)"
-                isPatched(official) -> "Official app: this is an old-style patched copy, not the official app. Uninstall it and install the official app from the DMM GAMES STORE."
+                official == null -> "Official app: not installed (install it from ${game.store})"
+                isPatched(official) -> "Official app: this is an old-style patched copy, not the official app. Uninstall it and install the official app from ${game.store}."
                 else -> "Official app: ${official.versionName}"
             }
             lines += when {
@@ -236,9 +236,9 @@ class MainActivity : Activity() {
         val options = options()
         worker.execute {
             try {
-                val apk = patcher.patch(game, options) { msg -> runOnUiThread { setStatus(msg) } }
+                val apks = patcher.patch(game, options) { msg -> runOnUiThread { setStatus(msg) } }
                 runOnUiThread { setStatus("Installing… confirm on the next screen.") }
-                Installer.install(this, apk, game.patched)
+                Installer.install(this, apks, game.patched)
             } catch (e: Patcher.PatchError) {
                 runOnUiThread { idle(e.message ?: "Failed.") }
             } catch (e: Throwable) {

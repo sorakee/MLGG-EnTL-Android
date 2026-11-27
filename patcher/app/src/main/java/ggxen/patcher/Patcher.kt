@@ -10,91 +10,135 @@ import java.io.InputStream
 import java.security.MessageDigest
 
 /**
- * Builds the patched copy from the official app's installed APK (any app may read another app's APK):
+ * Builds the patched copy from the official app's installed APKs (any app may read another app's APKs):
  *  - package renamed to <official>.en, provider authorities with it, label "<title> (EN)"; the DMM login
  *    callback scheme stays as it is (tested: login works);
  *  - lib/arm64-v8a: libmain.so swapped for one that also loads libggxen.so (prebuilt per Unity version, keyed by
  *    the original's SHA-256), plus libggxen.so (Frida Gadget), its config, the loader, the agent and the baked
  *    settings;
- *  - old signature dropped, then signed with this player's key (Signer).
+ *  - old signatures dropped, then every APK signed with this player's key (Signer).
+ *
+ * Google Play ships the Play version as an app bundle: a base APK plus a config.arm64_v8a split that holds the
+ * native libraries. Both are patched, renamed and signed together, and installed as one session. The Play base
+ * also carries Google Play's integrity protection (PairIP), whose Application wrapper runs a license check
+ * before the game starts; the copy is re-signed and installed by this patcher, so that check can only fail and
+ * is removed (see [patch]).
  */
 class Patcher(private val context: Context, private val signer: Signer) {
 
     class PatchError(message: String) : Exception(message)
 
-    fun patch(game: Game, options: Options, progress: (String) -> Unit): File {
+    private class ApkInput(val file: File, val isBase: Boolean)
+
+    fun patch(game: Game, options: Options, progress: (String) -> Unit): List<File> {
         val info = try {
             context.packageManager.getApplicationInfo(game.official, 0)
         } catch (e: Exception) {
-            throw PatchError("${game.title} isn't installed. Install it from the DMM GAMES STORE first.")
+            throw PatchError("${game.title} isn't installed. Install it from ${game.store} first.")
         }
-        if (!info.splitSourceDirs.isNullOrEmpty()) throw PatchError("This game version is split into several APKs; the patcher can't handle that yet.")
+        val nativeDir = info.nativeLibraryDir
+        if (nativeDir != null && File(nativeDir, "libggxen.so").exists())
+            throw PatchError("The installed ${game.title} is already a patched copy. Uninstall it and install the official app from ${game.store}.")
+        val base = File(info.sourceDir)
+        val splits = info.splitSourceDirs.orEmpty().map(::File)
+        val inputs = listOf(ApkInput(base, true)) + splits.map { ApkInput(it, false) }
+
         val work = File(context.cacheDir, "work").apply { deleteRecursively(); mkdirs() }
-        val unsigned = File(work, "unsigned.apk")
-
-        progress("Reading the official app…")
-        val module = ApkModule.loadApkFile(File(info.sourceDir))
+        val unsignedFiles = mutableListOf<File>()
+        var sawLibmain = false
         try {
-            if (module.containsFile(LIB + "libggxen.so"))
-                throw PatchError("The installed ${game.title} is already a patched copy. Uninstall it and install the official app from the DMM GAMES STORE.")
-            val manifest = module.androidManifest
-            val old = manifest.packageName
-            if (old != game.official) throw PatchError("Unexpected package name $old.")
+            for (input in inputs) {
+                progress(if (input.isBase) "Reading the official app…" else "Reading ${input.file.name}…")
+                val module = ApkModule.loadApkFile(input.file)
+                try {
+                    if (module.containsFile(LIB + "libggxen.so"))
+                        throw PatchError("The installed ${game.title} is already a patched copy. Uninstall it and install the official app from ${game.store}.")
+                    val manifest = module.androidManifest
+                    val old = manifest.packageName
+                    if (old != game.official) throw PatchError("Unexpected package name $old in ${input.file.name}.")
 
-            progress("Renaming the package…")
-            // Manifest AND resource table: Unity looks up its own strings with getIdentifier(name, "string",
-            // getPackageName()), which finds nothing (and crashes the game) if the table keeps the old name.
-            module.setPackageName(game.patched)
-            if (module.hasTableBlock()) for (pkg in module.tableBlock.listPackages()) if (pkg.name == old) pkg.name = game.patched
-            if (manifest.packageName != game.patched) manifest.packageName = game.patched
-            val attrs = manifest.manifestElement.recursiveAttributes()
-            while (attrs.hasNext()) {
-                val a = attrs.next() as ResXmlAttribute
-                if (a.name != "authorities") continue
-                val value = a.valueAsString ?: continue
-                val renamed = value.split(';').joinToString(";") { if (it.startsWith("$old.")) game.patched + it.substring(old.length) else it }
-                if (renamed != value) a.setValueAsString(renamed)
+                    progress("Renaming the package…")
+                    // Manifest AND resource table: Unity looks up its own strings with getIdentifier(name, "string",
+                    // getPackageName()), which finds nothing (and crashes the game) if the table keeps the old name.
+                    module.setPackageName(game.patched)
+                    if (module.hasTableBlock()) for (pkg in module.tableBlock.listPackages()) if (pkg.name == old) pkg.name = game.patched
+                    if (manifest.packageName != game.patched) manifest.packageName = game.patched
+                    val attrs = manifest.manifestElement.recursiveAttributes()
+                    while (attrs.hasNext()) {
+                        val a = attrs.next() as ResXmlAttribute
+                        if (a.name != "authorities") continue
+                        val value = a.valueAsString ?: continue
+                        val renamed = value.split(';').joinToString(";") { if (it.startsWith("$old.")) game.patched + it.substring(old.length) else it }
+                        if (renamed != value) a.setValueAsString(renamed)
+                    }
+
+                    if (input.isBase) {
+                        manifest.setApplicationLabel(game.patchedLabel)
+                        // Google Play's integrity protection (PairIP) is an Application subclass that runs its
+                        // license check in attachBaseContext, before the game or any hook can start. It checks
+                        // the Play install and signature, which a re-signed copy made by this patcher can never
+                        // satisfy, so the official wrapper is replaced with the plain Application. The game does
+                        // not use an Application subclass of its own (the DMM builds have none).
+                        val applicationClass = manifest.applicationClassName
+                        if (applicationClass != null && applicationClass.startsWith("com.pairip."))
+                            manifest.applicationClassName = "android.app.Application"
+                    }
+                    module.refreshManifest()
+
+                    val libmain = module.getInputSource(LIB + "libmain.so")
+                    if (libmain != null) {
+                        sawLibmain = true
+                        progress("Adding the patch…")
+                        val sha = libmain.openStream().use { sha256(it) }
+                        val patchedLibmain = try {
+                            context.assets.open("libmain/$sha.so").use { it.readBytes() }
+                        } catch (e: Exception) {
+                            throw PatchError("This game version uses an engine build the patcher doesn't know yet (libmain $sha). Update the patcher.")
+                        }
+                        replace(module, ByteInputSource(patchedLibmain, LIB + "libmain.so"), libmain)
+                        val gadget = File(work, "libggxen.so")
+                        context.assets.open("libggxen.so").use { input -> gadget.outputStream().use { input.copyTo(it) } }
+                        replace(module, FileInputSource(gadget, LIB + "libggxen.so"), libmain)
+                        replace(module, ByteInputSource(CONFIG.toByteArray(), LIB + "libggxen.config.so"), libmain)
+                        replace(module, ByteInputSource(context.assets.open("loader.js").use { it.readBytes() }, LIB + "libggxen-loader.so"), libmain)
+                        replace(module, ByteInputSource(context.assets.open("agent.js").use { it.readBytes() }, LIB + "libggxen-agent.so"), libmain)
+                        replace(module, ByteInputSource(options.toJson(game).toByteArray(), LIB + "libggxen-settings.so"), libmain)
+                    }
+
+                    // The official v1 signature files and v2/v3 block don't fit the changed APK. Play's split
+                    // APKs also carry a stamp naming the certificate they were built with; it is stale once the
+                    // copy is signed with the player's key.
+                    module.zipEntryMap.removeIf { src ->
+                        val n = src.name
+                        n == "stamp-cert-sha256" ||
+                            (n.startsWith("META-INF/") && (n.endsWith(".SF") || n.endsWith(".RSA") || n.endsWith(".EC") ||
+                                n.endsWith(".DSA") || n == "META-INF/MANIFEST.MF"))
+                    }
+                    module.apkSignatureBlock = null
+
+                    progress("Writing the patched app…")
+                    val unsigned = File(work, "unsigned-${input.file.name}")
+                    module.writeApk(unsigned)
+                    unsignedFiles += unsigned
+                } finally {
+                    module.close()
+                }
             }
-            manifest.setApplicationLabel(game.patchedLabel)
-            module.refreshManifest()
-
-            progress("Adding the patch…")
-            val libmain = module.getInputSource(LIB + "libmain.so") ?: throw PatchError("libmain.so not found.")
-            val sha = libmain.openStream().use { sha256(it) }
-            val patchedLibmain = try {
-                context.assets.open("libmain/$sha.so").use { it.readBytes() }
-            } catch (e: Exception) {
-                throw PatchError("This game version uses an engine build the patcher doesn't know yet (libmain $sha). Update the patcher.")
-            }
-            replace(module, ByteInputSource(patchedLibmain, LIB + "libmain.so"), libmain)
-            val gadget = File(work, "libggxen.so")
-            context.assets.open("libggxen.so").use { input -> gadget.outputStream().use { input.copyTo(it) } }
-            replace(module, FileInputSource(gadget, LIB + "libggxen.so"), libmain)
-            replace(module, ByteInputSource(CONFIG.toByteArray(), LIB + "libggxen.config.so"), libmain)
-            replace(module, ByteInputSource(context.assets.open("loader.js").use { it.readBytes() }, LIB + "libggxen-loader.so"), libmain)
-            replace(module, ByteInputSource(context.assets.open("agent.js").use { it.readBytes() }, LIB + "libggxen-agent.so"), libmain)
-            replace(module, ByteInputSource(options.toJson(game).toByteArray(), LIB + "libggxen-settings.so"), libmain)
-
-            // The official v1 signature files and v2/v3 block don't fit the changed APK.
-            module.zipEntryMap.removeIf { src ->
-                val n = src.name
-                n.startsWith("META-INF/") && (n.endsWith(".SF") || n.endsWith(".RSA") || n.endsWith(".EC") ||
-                    n.endsWith(".DSA") || n == "META-INF/MANIFEST.MF")
-            }
-            module.apkSignatureBlock = null
-
-            progress("Writing the patched app…")
-            module.writeApk(unsigned)
-        } finally {
-            module.close()
+            if (!sawLibmain) throw PatchError("libmain.so not found in the installed ${game.title}.")
+        } catch (e: Exception) {
+            File(work, "libggxen.so").delete()
+            throw e
         }
 
         progress("Signing with your key…")
-        val signed = File(work, "patched.apk")
-        signer.sign(unsigned, signed)
-        unsigned.delete()
+        val signedFiles = unsignedFiles.map { unsigned ->
+            val signed = File(unsigned.parentFile, "signed-${unsigned.name.removePrefix("unsigned-")}")
+            signer.sign(unsigned, signed)
+            unsigned.delete()
+            signed
+        }
         File(work, "libggxen.so").delete()
-        return signed
+        return signedFiles
     }
 
     /** Adds (or replaces) an entry, with the compression of a reference entry (native libraries). */

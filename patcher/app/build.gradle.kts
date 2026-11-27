@@ -14,8 +14,8 @@ android {
         applicationId = "ggxen.patcher"
         minSdk = 26
         targetSdk = 36
-        versionCode = 4
-        versionName = "0.2.0"
+        versionCode = 5
+        versionName = "0.2.1"
     }
 
     // Release signing: GGXEN_SIGNING names a properties file (storeFile, storePassword, keyAlias, keyPassword)
