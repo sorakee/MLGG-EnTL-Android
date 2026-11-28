@@ -16,6 +16,9 @@ from pathlib import Path
 import lief
 
 HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE))  # -I leaves the script's folder off the path
+from elf16k import align_16k  # noqa: E402
+
 LIB = 'lib/arm64-v8a/'
 
 
@@ -41,7 +44,7 @@ def main():
         libmain.add_library('libggxen.so')
     builder = lief.ELF.Builder(libmain)
     builder.build()
-    new_libmain = bytes(builder.get_build())
+    new_libmain = align_16k(bytes(builder.get_build()))
 
     if a.dev:
         # Development: the gadget listens on the phone's loopback; reach it with
