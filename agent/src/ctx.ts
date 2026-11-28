@@ -2,7 +2,7 @@
 import type { Settings } from "./config.js";
 import type { Store } from "./store.js";
 
-export const VERSION = "0.2.2";
+export const VERSION = "0.2.3";
 /** What the loader offers (loader/api.ts). Raise it when the agent starts relying on something new there:
  *  agents built from then on run only under loaders (patchers) that have it. */
 export const LOADER_API = 1;
