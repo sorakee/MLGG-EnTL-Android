@@ -50,7 +50,7 @@ From now on, play the (EN) app. Keep the official app installed, but you don't n
 ## Google Play version
 
 Google Play has the all-ages game too (`com.dmm.games.muvluvgg`), the same build as the DMM one. Use the button
-under **Muv-Luv Girls Garden (Google Play)**; its English copy is called **Muv-Luv Girls Garden (Play EN)**.
+under **Muv-Luv Girls Garden (Google Play)**. Its English copy is called **Muv-Luv Girls Garden (Play EN)**.
 
 - **Sign in:** the login offers **Sign in with Google** or **Guest Login**. Tap the three-bar button at the top
   right, choose **Account Link**, complete the linkage, then pick **Sign in with Google**. Guest play alone can't
@@ -58,8 +58,6 @@ under **Muv-Luv Girls Garden (Google Play)**; its English copy is called **Muv-L
 - **Purchases** only work in the official Play app. Once linked, the account is shared.
 - **Play Protect** may warn that the (EN) copy is unrecognized, since it's signed with your key. Open it anyway if
   Android offers that.
-- **License check:** the Play version checks that Google Play installed it, which a re-signed copy can never pass,
-  so the patcher removes that check from the (EN) copy. This may also break Google Play's terms.
 - **Archived app:** on Android 15+, Google Play may archive an official app you never open. The patcher then says
   so: tap the app's icon to restore it, then come back to the patcher.
 
