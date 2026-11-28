@@ -103,6 +103,15 @@ class MainActivity : Activity() {
         null
     }
 
+    /** Android 15+ can archive an app nobody opens (Google Play does it to save space): its APKs are removed and
+     *  only its icon and data stay, so there is nothing to build from until the player restores it. */
+    private fun isArchived(name: String): Boolean = Build.VERSION.SDK_INT >= 35 && try {
+        packageManager.getPackageInfo(name, PackageManager.PackageInfoFlags.of(PackageManager.MATCH_ARCHIVED_PACKAGES))
+            .applicationInfo?.isArchived == true
+    } catch (e: Exception) {
+        false
+    }
+
     private fun isPatched(info: PackageInfo) =
         info.applicationInfo?.nativeLibraryDir?.let { File(it, "libggxen.so").exists() } == true
 
@@ -137,6 +146,8 @@ class MainActivity : Activity() {
             root.addView(text(game.title, 18f, true))
             val lines = mutableListOf<String>()
             lines += when {
+                official == null && isArchived(game.official) -> "Official app: archived by Android to save space. " +
+                    "Tap its icon to restore it (it downloads again), then come back here."
                 official == null -> "Official app: not installed (install it from ${game.store})"
                 isPatched(official) -> "Official app: this is an old-style patched copy, not the official app. Uninstall it and install the official app from ${game.store}."
                 else -> "Official app: ${official.versionName}"

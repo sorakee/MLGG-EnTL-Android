@@ -11,7 +11,9 @@ enum class Game(val official: String, val title: String, val store: String, val 
     PLAY("com.dmm.games.muvluvgg", "Muv-Luv Girls Garden (Google Play)", "Google Play", false);
 
     val patched get() = "$official.en"
-    val patchedLabel get() = if (this == PLAY) "Muv-Luv Girls Garden (EN)" else "$title (EN)"
+    /** Launcher name of the English copy. The Play copy gets its own, so it can't be mistaken for the DMM
+     *  all-ages copy when both are installed. */
+    val patchedLabel get() = if (this == PLAY) "Muv-Luv Girls Garden (Play EN)" else "$title (EN)"
 }
 
 /** Choices baked into the patched app (libggxen-settings.so); the agent reads them as its settings. */

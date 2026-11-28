@@ -4,6 +4,7 @@ import android.content.Context
 import com.reandroid.apk.ApkModule
 import com.reandroid.archive.ByteInputSource
 import com.reandroid.archive.FileInputSource
+import com.reandroid.arsc.chunk.xml.AndroidManifestBlock
 import com.reandroid.arsc.chunk.xml.ResXmlAttribute
 import java.io.File
 import java.io.InputStream
@@ -56,6 +57,8 @@ class Patcher(private val context: Context, private val signer: Signer) {
                     val manifest = module.androidManifest
                     val old = manifest.packageName
                     if (old != game.official) throw PatchError("Unexpected package name $old in ${input.file.name}.")
+                    if (module.inputSources.any { it.name.endsWith("/libpairipcore.so") })
+                        throw unsupportedPairIp(game, "native code protection")
 
                     progress("Renaming the package…")
                     // Manifest AND resource table: Unity looks up its own strings with getIdentifier(name, "string",
@@ -80,8 +83,10 @@ class Patcher(private val context: Context, private val signer: Signer) {
                         // satisfy, so the official wrapper is replaced with the plain Application. The game does
                         // not use an Application subclass of its own (the DMM builds have none).
                         val applicationClass = manifest.applicationClassName
-                        if (applicationClass != null && applicationClass.startsWith("com.pairip."))
+                        if (applicationClass != null && applicationClass.startsWith("com.pairip.")) {
+                            checkPairIpIsLicenseOnly(game, module, manifest)
                             manifest.applicationClassName = "android.app.Application"
+                        }
                     }
                     module.refreshManifest()
 
@@ -139,6 +144,47 @@ class Patcher(private val context: Context, private val signer: Signer) {
         }
         File(work, "libggxen.so").delete()
         return signedFiles
+    }
+
+    /**
+     * Removing the PairIP Application is only safe while PairIP is nothing but the license check (as in Play
+     * 1.0.75): its wrapper extends android.app.Application directly, and no game code depends on it. PairIP can
+     * also move game methods into its own virtual machine (VMRunner, libpairipcore.so) or start the check from a
+     * component of its own; such a copy would crash or still show "Get this app from Google Play", so stop with a
+     * clear message instead of installing it.
+     */
+    private fun checkPairIpIsLicenseOnly(game: Game, module: ApkModule, manifest: AndroidManifestBlock) {
+        val attrs = manifest.manifestElement.recursiveAttributes()
+        while (attrs.hasNext()) {
+            val a = attrs.next() as ResXmlAttribute
+            if (a.name != "name" || a.valueAsString?.startsWith("com.pairip.") != true) continue
+            val tag = a.parentElement?.name
+            if (tag == "provider" || tag == "receiver" || tag == "service")
+                throw unsupportedPairIp(game, "a license $tag")
+        }
+        val vmRunner = "Lcom/pairip/VMRunner;".toByteArray()
+        for (dex in module.listDexFiles())
+            if (dex.openStream().use { contains(it, vmRunner) }) throw unsupportedPairIp(game, "code protection")
+    }
+
+    private fun unsupportedPairIp(game: Game, what: String) = PatchError(
+        "This ${game.title} version adds Google Play $what that the patcher can't remove yet. Wait for a patcher update.")
+
+    /** Whether the stream holds the byte sequence (read in blocks; a match may span two blocks). */
+    private fun contains(input: InputStream, pattern: ByteArray): Boolean {
+        val buf = ByteArray((1 shl 16) + pattern.size)
+        var kept = 0
+        while (true) {
+            val n = input.read(buf, kept, buf.size - kept)
+            if (n < 0) return false
+            val end = kept + n
+            outer@ for (i in 0..end - pattern.size) {
+                for (j in pattern.indices) if (buf[i + j] != pattern[j]) continue@outer
+                return true
+            }
+            kept = minOf(pattern.size - 1, end)
+            System.arraycopy(buf, end - kept, buf, 0, kept)
+        }
     }
 
     /** Adds (or replaces) an entry, with the compression of a reference entry (native libraries). */
