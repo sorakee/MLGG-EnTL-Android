@@ -100,7 +100,7 @@ Nothing about you or your account is sent.
 ## Troubleshooting
 
 - **The (EN) app closes right at startup** while the official app works: copies built by patcher 0.2.0 or older
-  don't start on phones with 16 KB memory pages. Install patcher 0.2.1 or newer and tap **Rebuild**. Still
+  don't start on phones with 16 KB memory pages. Install patcher 0.3.0 or newer and tap **Rebuild**. Still
   closing? Open an issue with your phone model and the log.
 - **"Install failed … signatures"**: the copy on your phone uses a different key. Import that key, or uninstall
   the copy and reinstall.
