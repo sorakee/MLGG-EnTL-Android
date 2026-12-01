@@ -1,8 +1,9 @@
 // Port of Reporter.cs ([Report]): helps the translators through the patch's report service (ReportUrl).
 // ShareScenes: when the game downloads a story scene that is on the service's wanted list, its id and signed
 // link go to the service, which downloads the scene itself. Nothing else about the player or account is sent.
-// SendUntranslatedUi: rows of ui-untranslated.tsv (menu text only, already filtered) go in batches of 200;
-// ui-untranslated.sent remembers which. The service's /v1/config can switch either off without a release.
+// SendUntranslatedUi: rows of ui-untranslated.tsv (menu text only, already filtered) go in batches of up to 200
+// rows and UI_MAX_BYTES; ui-untranslated.sent remembers which. A 413 halves the batch (one row too large is
+// dropped) instead of resending the same batch forever (agent 0.2.3 did, every 2 minutes). The service's /v1/config can switch either off without a release.
 import { ctx, DEFAULT_REPORT_URL, VERSION } from "./ctx.js";
 import { cls, str, tryCls } from "./game.js";
 import * as fs from "./fs.js";
@@ -11,6 +12,7 @@ import * as log from "./log.js";
 
 const SCENE_URL = /^https:\/\/assets\.muvluv-girls-garden\.com\/production-private\/(?:ja\/)?master-data\/scenes\/(\d{8})\.bin\?[^#]*sig=/i;
 const UI_BATCH = 200;
+const UI_MAX_BYTES = 256 * 1024;  // the service takes 512 KB (64 KB before 12-01)
 const UI_FIRST_MS = 30_000, UI_EVERY_MS = 120_000;
 
 let baseUrl = "";
@@ -19,6 +21,7 @@ let configState: "none" | "asked" | "read" | "failed" = "none";
 let scenesOn = false, uiOn = false, uiBusy = false;
 let wanted = new Set<string>();
 let nextUi = 0;
+let uiBatch = UI_BATCH;  // lowered after a 413
 const seenScenes = new Map<string, string>();  // id -> link, seen before the config came
 const sentScenes = new Set<string>();
 const sceneQueue: [string, string][] = [];  // filled from any thread (Best.HTTP), drained in tick
@@ -115,26 +118,60 @@ export function keepSent(logged: Set<string>): void {
     }
 }
 
+/** UTF-8 size of a string (what the request body costs). */
+function utf8Bytes(s: string): number {
+    let n = 0;
+    for (let i = 0; i < s.length; i++) {
+        const c = s.charCodeAt(i);
+        if (c < 0x80) n += 1;
+        else if (c < 0x800) n += 2;
+        else if (c >= 0xD800 && c < 0xDC00) { n += 4; i++; }
+        else n += 3;
+    }
+    return n;
+}
+
+function markSent(rows: [string, string][]): void {
+    try {
+        const f = new File(sentPath, "a");
+        f.write(rows.map(row => row[0] + "\n").join(""));
+        f.close();
+        for (const row of rows) sentUi?.add(row[0]);
+    } catch (e) {
+        log.warn(`ui-untranslated.sent: ${e}`);
+    }
+}
+
 function sendUi(): void {
-    const rows = uiQueue.splice(0, UI_BATCH);
+    let count = 0, bytes = 64;
+    while (count < uiQueue.length && count < uiBatch) {
+        const size = utf8Bytes(JSON.stringify(uiQueue[count])) + 1;
+        if (count > 0 && bytes + size > UI_MAX_BYTES) break;
+        bytes += size;
+        count++;
+    }
+    const rows = uiQueue.splice(0, count);
     if (rows.length === 0) return;
     uiBusy = true;
     http.request({ url: `${baseUrl}/v1/ui`, post: JSON.stringify({ plugin: `android-${VERSION}`, rows }), timeout: 60 }, r => {
         uiBusy = false;
-        if (!r.ok) {
-            if (r.code === 403) uiOn = false;  // switched off on the service
-            uiQueue.unshift(...rows);
-            log.warn(`Sending untranslated text failed: ${r.code} ${r.error ?? ""}`);
+        if (r.ok) {
+            markSent(rows);
             return;
         }
-        try {
-            const f = new File(sentPath, "a");
-            f.write(rows.map(row => row[0] + "\n").join(""));
-            f.close();
-            for (const row of rows) sentUi?.add(row[0]);
-        } catch (e) {
-            log.warn(`ui-untranslated.sent: ${e}`);
+        if (r.code === 413 && rows.length === 1) {
+            markSent(rows);  // can never be sent: don't retry it
+            log.warn("Sending untranslated text: one row is too large for the service, skipped.");
+            return;
         }
+        if (r.code === 403) uiOn = false;  // switched off on the service
+        if (r.code === 413) {
+            uiBatch = Math.max(1, rows.length >> 1);
+            nextUi = Math.min(nextUi, Date.now() + UI_FIRST_MS);
+        }
+        uiQueue.unshift(...rows);
+        log.warn(`Sending untranslated text failed: ${r.code} ${r.error ?? ""}` +
+            (r.code === 413 ? ` (${rows.length} rows; next time ${uiBatch})` : ""));
     });
 }
 
